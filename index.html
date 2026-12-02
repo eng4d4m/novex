@@ -1,0 +1,179 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10121e">
+<title>Novex Video</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#10121e;color:#eef}
+.w{max-width:520px;margin:auto;padding:16px}
+h1{font-size:22px;margin:8px 0 16px;display:flex;gap:10px;align-items:center}
+h1 span{display:inline-block;width:34px;height:34px;border-radius:9px;background:linear-gradient(#468cff,#9646e6);color:#fff;text-align:center;line-height:34px;font-weight:800}
+.c{background:#262b42;border-radius:14px;padding:14px;margin-bottom:14px}
+select,button{font-size:16px;border-radius:10px;border:0;padding:12px;box-sizing:border-box;width:100%}
+select{background:#151827;color:#fff;margin-bottom:8px}
+button{background:#5aa0ff;color:#10121e;font-weight:700;margin-top:6px}
+button.g{background:#343a5a;color:#eef}
+button:disabled{opacity:.5}
+input[type=file]{margin:0 0 10px;color:#ccd;width:100%}
+small,summary{color:#99a;font-size:14px}
+details{margin-top:4px}details p{color:#bbc;font-size:14px;line-height:1.5;margin:8px 0}
+.n{background:#45202a;color:#ffb0b0;padding:10px;border-radius:10px;margin-bottom:10px;font-size:14px;display:none}
+</style></head><body><div class="w">
+<h1><span>N</span>Novex Video</h1>
+<div class="n" id="nobt">This browser has no Bluetooth. Use Chrome on Android, or press Save to phone and copy the file to the memory card.</div>
+<div class="c">
+<input type="file" id="vf" accept="video/*">
+<select id="vq"><option value="10">Smaller file (10 pictures a second)</option><option value="12" selected>Normal (12 pictures a second)</option><option value="15">Smoother (15 pictures a second)</option></select>
+<button id="vble" class="vb" type="button">Send by Bluetooth</button>
+<button id="vsave" class="vb g" type="button">Save to phone</button>
+<div id="vw" style="display:none;margin-top:10px"><div style="background:#151827;border-radius:8px;height:14px;overflow:hidden"><div id="vp" style="background:#5aa0ff;height:14px;width:0"></div></div><small id="vs"></small></div>
+</div>
+<details><summary>How it works</summary>
+<p>1. On the device open Videos and press Receive by Bluetooth. It restarts in Bluetooth mode.</p>
+<p>2. Here, pick a video and press Send by Bluetooth, then choose Novex. Keep this page open and the screen on until it says Done.</p>
+<p>3. Bluetooth is slow (about 2 to 5 minutes for each minute of video). For long videos use Wi-Fi from the device's Phone Link page, or Save to phone and copy the file into the Videos folder of the memory card.</p>
+</details>
+</div>
+<script>if(!navigator.bluetooth){document.getElementById('nobt').style.display='block';document.getElementById('vble').style.display='none'}</script>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)},RATE=22050,JMAX=34000,q=.6,cache=null,busy=false;
+var SVC='8a1f0001-3c2b-4d5e-9f60-4e4f56455801',CTRL='8a1f0002-3c2b-4d5e-9f60-4e4f56455801',DATA='8a1f0003-3c2b-4d5e-9f60-4e4f56455801';
+function say(t){$('vs').textContent=t}
+function bar(p){$('vp').style.width=Math.round(Math.min(1,p)*100)+'%'}
+function once(o,n){return new Promise(function(r,j){function ok(){o.removeEventListener(n,ok);o.removeEventListener('error',bad);r()}function bad(){o.removeEventListener(n,ok);o.removeEventListener('error',bad);j(new Error('this phone cannot open the video'))}o.addEventListener(n,ok);o.addEventListener('error',bad)})}
+function jpg(c){return new Promise(function(r){c.toBlob(r,'image/jpeg',q)})}
+function mmss(s){s=Math.round(s);return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+async function sound(file,len){
+  try{
+    var AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!AC)return null;
+    var ac=new AC(1,1,44100),buf=await file.arrayBuffer();
+    var ab=await new Promise(function(r,j){var p=ac.decodeAudioData(buf,r,j);if(p&&p.then)p.then(r,j)});
+    buf=null;
+    var ch=ab.numberOfChannels,n=ab.length,d=[],c,i,pk=0;
+    for(c=0;c<ch;c++)d.push(ab.getChannelData(c));
+    function at(i){var s=0;for(var c=0;c<ch;c++)s+=d[c][i];return s/ch}
+    for(i=0;i<n;i+=2){var a=Math.abs(at(i));if(a>pk)pk=a}
+    var g=pk>0?Math.min(4,.95/pk):1,step=ab.sampleRate/RATE,out=new Uint8Array(len);
+    for(i=0;i<len;i++){var x=i*step,k=Math.floor(x),f=x-k,v=k+1<n?at(k)*(1-f)+at(k+1)*f:(k<n?at(k):0);out[i]=Math.max(0,Math.min(255,Math.round(v*g*127+128)))}
+    return out;
+  }catch(e){return null}
+}
+async function pictures(v,N,fps,w,h,onp){
+  var c=document.createElement('canvas');c.width=w;c.height=h;
+  var x=c.getContext('2d'),out=new Array(N),next=0,last=null;
+  function grab(){x.fillStyle='#000';x.fillRect(0,0,w,h);x.drawImage(v,0,0,w,h);var p=jpg(c);last=p;return p}
+  if(v.requestVideoFrameCallback){
+    v.playbackRate=2;
+    await new Promise(function(res,rej){
+      var done=false;function fin(){if(!done){done=true;v.pause();res()}}
+      function onf(now,md){var t=md.mediaTime;while(next<N&&next/fps<=t+.001)out[next++]=grab();onp(next/N);if(next>=N){fin();return}v.requestVideoFrameCallback(onf)}
+      v.requestVideoFrameCallback(onf);v.onended=fin;v.play().catch(rej);
+    });
+  }else{
+    for(next=0;next<N;next++){v.currentTime=Math.min(v.duration-.01,(next+.5)/fps);await once(v,'seeked');out[next]=grab();onp(next/N)}
+  }
+  var prev=null;
+  for(var k=0;k<N;k++){
+    var b=out[k]?await out[k]:null;
+    if(b&&b.size>JMAX){q=Math.max(.25,q-.1);b=null}                  // too big for the device: keep the one before, and use less quality from now on
+    if(!b)b=prev||await jpg(c);
+    out[k]=prev=b;
+  }
+  return out;
+}
+// the phone video -> a .nvx file for the device (see VIDEOS in the device code); kept, so a second button does not convert again
+async function convert(){
+  var file=$('vf').files[0];if(!file)throw new Error('choose a video first');
+  var fps=+$('vq').value,key=file.name+'|'+file.size+'|'+file.lastModified+'|'+fps;
+  if(cache&&cache.key===key)return cache;
+  q=.6;say('Opening the video...');
+  var v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';
+  v.src=URL.createObjectURL(file);await once(v,'loadedmetadata');
+  var dur=v.duration,vw=v.videoWidth,vh=v.videoHeight;
+  if(!vw||!vh||!isFinite(dur)||dur<=0)throw new Error('this phone cannot read the video');
+  if(dur>1800)throw new Error('the video is longer than 30 minutes: cut it first');
+  var s=Math.min(320/vw,240/vh),w=Math.min(320,Math.round(vw*s/2)*2),h=Math.min(240,Math.round(vh*s/2)*2);
+  var N=Math.max(1,Math.floor(dur*fps)),S=function(k){return Math.floor(k*RATE/fps)};
+  say('Reading the sound...');
+  var pcm=await sound(file,S(N)),lead=pcm?Math.max(1,Math.round(fps*.5)):0;
+  if(v.readyState<2){v.currentTime=0;await once(v,'loadeddata')}
+  var pics=await pictures(v,N,fps,w,h,function(p){bar(p);say('Converting: '+Math.round(p*100)+'%  ('+mmss(p*dur)+' / '+mmss(dur)+')')});
+  URL.revokeObjectURL(v.src);
+  var pre=pcm?S(Math.min(lead,N)):0,parts=[],idx=new Uint32Array(N),off=32+pre;
+  for(var k=0;k<N;k++){
+    idx[k]=off;
+    var a=pcm&&k+lead<N?pcm.subarray(S(k+lead),S(k+lead+1)):null,b=pics[k];
+    parts.push(new Uint32Array([b.size,a?a.length:0]),b);if(a)parts.push(a);
+    off+=8+b.size+(a?a.length:0);
+  }
+  var head=new DataView(new ArrayBuffer(32));
+  [78,86,88,49].forEach(function(c,i){head.setUint8(i,c)});
+  head.setUint16(4,w,true);head.setUint16(6,h,true);head.setUint16(8,fps,true);head.setUint16(10,lead,true);
+  head.setUint32(12,N,true);head.setUint32(16,pcm?RATE:0,true);head.setUint32(20,off,true);head.setUint32(24,pre,true);
+  parts.unshift(head.buffer);if(pre)parts.splice(1,0,pcm.subarray(0,pre));parts.push(idx);
+  var blob=new Blob(parts,{type:'application/octet-stream'});
+  var name=file.name.replace(/\.[^.]*$/,'').replace(/[\\\/:*?\x22<>|]/g,'_').slice(0,60)||'video';
+  cache={key:key,blob:blob,name:name,dur:dur,mb:(blob.size/1048576).toFixed(1)};
+  return cache;
+}
+async function sendWifi(c){
+  var d=new FormData();d.append('dir','/Videos');d.append('f',c.blob,c.name+'.nvx');
+  say('Sending '+c.mb+' MB to the device...');bar(0);
+  await new Promise(function(res,rej){
+    var x=new XMLHttpRequest(),ts=Date.now();
+    x.upload.onprogress=function(e){if(!e.lengthComputable)return;var p=e.loaded/e.total,kb=e.loaded/1024/Math.max(.1,(Date.now()-ts)/1000);bar(p);say('Sending: '+Math.round(p*100)+'%  ('+(e.loaded/1048576).toFixed(1)+' / '+c.mb+' MB, '+Math.round(kb)+' KB/s)')};
+    x.onload=function(){x.status==200?res():rej(new Error('the device answered '+x.status))};
+    x.onerror=function(){rej(new Error('the connection was lost. Are you still on the same network?'))};
+    x.open('POST','/upload');x.send(d);
+  });
+}
+var CRCT=null;
+function crc(c,a){if(!CRCT){CRCT=new Uint32Array(256);for(var n=0;n<256;n++){var r=n;for(var k=0;k<8;k++)r=r&1?0xEDB88320^(r>>>1):r>>>1;CRCT[n]=r>>>0}}for(var i=0;i<a.length;i++)c=CRCT[(c^a[i])&255]^(c>>>8);return c>>>0}
+async function sendBle(c){
+  if(!navigator.bluetooth)throw new Error('this browser has no Bluetooth. Use Chrome on Android, with Bluetooth and location on.');
+  say('On the device: Videos > Receive by Bluetooth. Then choose Novex in the list here.');
+  var dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
+  say('Connecting...');
+  var gatt=await dev.gatt.connect();
+  try{
+    var sv=await gatt.getPrimaryService(SVC),ctl=await sv.getCharacteristic(CTRL),dat=await sv.getCharacteristic(DATA);
+    var acked=0,last=null,wake=[];
+    ctl.addEventListener('characteristicvaluechanged',function(e){var v=e.target.value,t=String.fromCharCode(v.getUint8(0));if(t==='A')acked=v.getUint32(1,true);else last=t;wake.splice(0).forEach(function(f){f()})});
+    await ctl.startNotifications();
+    function wait(ms){return new Promise(function(r){var to=setTimeout(r,ms);wake.push(function(){clearTimeout(to);r()})})}
+    async function answer(ms){var t0=Date.now();while(!last&&Date.now()-t0<ms)await wait(ms);var a=last;last=null;return a}
+    var nb=new TextEncoder().encode(c.name),st=new Uint8Array(9+nb.length),dv=new DataView(st.buffer);
+    st[0]=83;dv.setUint32(1,c.blob.size,true);dv.setUint32(5,0,true);st.set(nb,9);
+    last=null;await ctl.writeValueWithResponse(st);
+    var a=await answer(8000);
+    if(a!=='O')throw new Error({N:'there is no memory card in the device',F:'not enough space on the memory card',W:'the device cannot write to the card'}[a]||'the device did not answer');
+    var size=c.blob.size,off=0,ch=500,cr=0xFFFFFFFF,ts=Date.now(),WIN=24576;
+    while(off<size){
+      var piece=new Uint8Array(await c.blob.slice(off,Math.min(size,off+65536)).arrayBuffer()),p=0;
+      while(p<piece.length){
+        var t0=Date.now();
+        while(off-acked>WIN){await wait(2000);if(Date.now()-t0>15000)throw new Error('the device stopped answering')}
+        var part=piece.subarray(p,p+ch);
+        try{await dat.writeValueWithoutResponse(part)}catch(e){if(ch>180){ch=180;continue}throw e}
+        cr=crc(cr,part);p+=part.length;off+=part.length;
+        if((off&16383)<ch){var s=(Date.now()-ts)/1000,kb=off/1024/Math.max(.1,s),left=(size-off)/1024/Math.max(1,kb);bar(off/size);say('Sending by Bluetooth: '+Math.round(off*100/size)+'%  ('+(off/1048576).toFixed(1)+' / '+c.mb+' MB, '+Math.round(kb)+' KB/s, about '+mmss(left)+' left)')}
+      }
+    }
+    var t1=Date.now();while(acked<size&&Date.now()-t1<15000)await wait(1000);
+    var en=new Uint8Array(5);en[0]=69;new DataView(en.buffer).setUint32(1,(cr^0xFFFFFFFF)>>>0,true);
+    last=null;await ctl.writeValueWithResponse(en);
+    a=await answer(15000);
+    if(a!=='D')throw new Error(a==='X'?'the file arrived damaged: send it again':'the device did not confirm');
+  }finally{try{gatt.disconnect()}catch(e){}}
+}
+function save(c){var u=URL.createObjectURL(c.blob),l=document.createElement('a');l.href=u;l.download=c.name+'.nvx';document.body.appendChild(l);l.click();l.remove();setTimeout(function(){URL.revokeObjectURL(u)},60000)}
+function hook(id,fn,done){var b=$(id);if(!b)return;b.onclick=async function(){
+  if(busy)return;busy=true;var all=document.querySelectorAll('.vb');all.forEach(function(x){x.disabled=true});$('vw').style.display='block';
+  try{var c=await convert();await fn(c);bar(1);say(done(c))}catch(e){say(e&&e.name==='NotFoundError'?'No device was chosen.':'Failed: '+(e&&e.message||e))}
+  all.forEach(function(x){x.disabled=false});busy=false}}
+hook('vgo',sendWifi,function(c){return 'Done: '+c.name+' ('+c.mb+' MB, '+mmss(c.dur)+'). Open Videos on the device.'});
+hook('vble',sendBle,function(c){return 'Done: '+c.name+' ('+c.mb+' MB, '+mmss(c.dur)+') is on the device.'});
+hook('vsave',function(c){save(c)},function(c){return 'Saved '+c.name+'.nvx ('+c.mb+' MB) in Downloads. Copy it into the Videos folder of the memory card.'});
+})();
+</script>
+</body></html>
