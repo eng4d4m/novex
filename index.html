@@ -37,8 +37,6 @@ function bar(p){$('vp').style.width=Math.round(Math.min(1,p)*100)+'%'}
 function once(o,n){return new Promise(function(r,j){function ok(){o.removeEventListener(n,ok);o.removeEventListener('error',bad);r()}function bad(){o.removeEventListener(n,ok);o.removeEventListener('error',bad);j(new Error('this phone cannot open the video'))}o.addEventListener(n,ok);o.addEventListener('error',bad)})}
 function jpg(c){return new Promise(function(r){c.toBlob(r,'image/jpeg',q)})}
 function mmss(s){s=Math.round(s);return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
-function mulaw(x){var s=Math.round(Math.max(-1,Math.min(1,x))*32635),sg=s<0?0x80:0;if(s<0)s=-s;s+=0x84;var e=7;for(var m=0x4000;!(s&m)&&e>0;m>>=1)e--;return ~(sg|(e<<4)|((s>>(e+3))&15))&255}
-// the sound, made louder: quiet parts are lifted (up to 8x), loud parts held, silence kept silent, then mu-law (more detail in quiet parts)
 async function sound(file,len){
   try{
     var AC=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!AC)return null;
@@ -48,18 +46,9 @@ async function sound(file,len){
     var ch=ab.numberOfChannels,n=ab.length,d=[],c,i,pk=0;
     for(c=0;c<ch;c++)d.push(ab.getChannelData(c));
     function at(i){var s=0;for(var c=0;c<ch;c++)s+=d[c][i];return s/ch}
-    var step=ab.sampleRate/RATE,x=new Float32Array(len);
-    for(i=0;i<len;i++){var t=i*step,k=Math.floor(t),f=t-k,v=k+1<n?at(k)*(1-f)+at(k+1)*f:(k<n?at(k):0);x[i]=v;var a=v<0?-v:v;if(a>pk)pk=a}
-    if(pk<1e-4)return null;
-    var env=0,g=1,rel=Math.exp(-1/(RATE*.4)),gs=1-Math.exp(-1/(RATE*.05)),gate=.02,out=new Uint8Array(len);
-    for(i=0;i<len;i++){
-      var v=x[i]/pk,a=v<0?-v:v;
-      env=a>env?a:env*rel;                                             // the loudness around this moment
-      var want=env<gate?0:Math.min(8,.8/Math.max(env,.1));             // below the gate: silence
-      g+=(want-g)*gs;
-      var y=v*g;y=y>1?1:y<-1?-1:y;y=1.25*y-.25*y*y*y;                    // gentle limit, no hard clipping
-      out[i]=mulaw(y*.98);
-    }
+    for(i=0;i<n;i+=2){var a=Math.abs(at(i));if(a>pk)pk=a}
+    var g=pk>0?Math.min(4,.95/pk):1,step=ab.sampleRate/RATE,out=new Uint8Array(len);
+    for(i=0;i<len;i++){var x=i*step,k=Math.floor(x),f=x-k,v=k+1<n?at(k)*(1-f)+at(k+1)*f:(k<n?at(k):0);out[i]=Math.max(0,Math.min(255,Math.round(v*g*127+128)))}
     return out;
   }catch(e){return null}
 }
@@ -100,7 +89,7 @@ async function convert(){
   var s=Math.min(320/vw,240/vh),w=Math.min(320,Math.round(vw*s/2)*2),h=Math.min(240,Math.round(vh*s/2)*2);
   var N=Math.max(1,Math.floor(dur*fps)),S=function(k){return Math.floor(k*RATE/fps)};
   say('Reading the sound...');
-  var pcm=await sound(file,S(N)),lead=pcm?Math.max(1,Math.round(fps*.8)):0;
+  var pcm=await sound(file,S(N)),lead=pcm?Math.max(1,Math.round(fps*.5)):0;
   if(v.readyState<2){v.currentTime=0;await once(v,'loadeddata')}
   var pics=await pictures(v,N,fps,w,h,function(p){bar(p);say('Converting: '+Math.round(p*100)+'%  ('+mmss(p*dur)+' / '+mmss(dur)+')')});
   URL.revokeObjectURL(v.src);
@@ -114,7 +103,7 @@ async function convert(){
   var head=new DataView(new ArrayBuffer(32));
   [78,86,88,49].forEach(function(c,i){head.setUint8(i,c)});
   head.setUint16(4,w,true);head.setUint16(6,h,true);head.setUint16(8,fps,true);head.setUint16(10,lead,true);
-  head.setUint32(12,N,true);head.setUint32(16,pcm?RATE:0,true);head.setUint32(20,off,true);head.setUint32(24,pre,true);head.setUint32(28,pcm?1:0,true);
+  head.setUint32(12,N,true);head.setUint32(16,pcm?RATE:0,true);head.setUint32(20,off,true);head.setUint32(24,pre,true);
   parts.unshift(head.buffer);if(pre)parts.splice(1,0,pcm.subarray(0,pre));parts.push(idx);
   var blob=new Blob(parts,{type:'application/octet-stream'});
   var name=file.name.replace(/\.[^.]*$/,'').replace(/[\\\/:*?\x22<>|]/g,'_').slice(0,60)||'video';
