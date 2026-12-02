@@ -1,5 +1,8 @@
 # Novex Video
 
-Converts any phone video for the Novex OS device (ESP32 CYD), then sends it by Bluetooth or saves it to the phone.
+Converts any phone video into a .nvx file for the Novex OS device (ESP32 CYD) and saves it on the phone.
+Copy the file into the Videos folder of the device's memory card.
 
-Open: https://eng4d4m.github.io/novex/ (Chrome on Android, with Bluetooth and Location on).
+Faster: connect the device to the phone's hotspot and send the video from the device's own Phone Link page.
+
+Open: https://eng4d4m.github.io/novex/
